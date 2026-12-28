@@ -1,4 +1,4 @@
-module eink-c2/tools
+module github.com/revan/eink-c2/tools
 
 go 1.27
 
