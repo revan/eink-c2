@@ -5,8 +5,10 @@ import (
 	"time"
 )
 
-// userAgent identifies the server to the sites pages fetch from.
-const userAgent = "eink-c2 (+https://github.com/revan/eink-c2)"
+// userAgent is a desktop Chrome User-Agent, so requests don't identify
+// this server or its owner. Sending none isn't an option: Goodreads
+// answers 403 to requests without a User-Agent.
+const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
 // NewHTTPClient returns the client pages use: a timeout, and a User-Agent
 // on every request.
