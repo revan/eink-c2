@@ -141,8 +141,9 @@ internal/pages/goodreads/
 - `go test -race ./...`. Scheduler and backoff tests use `testing/synctest`
   for virtual time.
 - Golden images with synthetic fixtures (hand-written RSS, generated covers),
-  compared by decoded pixels. Run `make golden` to update them. A mismatch
-  writes the actual image and a diff image to a temp directory.
+  compared by decoded pixels. Run `make golden` (sets `UPDATE_GOLDEN=1`) to
+  update them. A mismatch writes the actual image and a diff image to a temp
+  directory.
 - Every golden image is also checked against the size cap.
 - The cron parser, BDF loader and RSS parser have fuzz tests.
 
