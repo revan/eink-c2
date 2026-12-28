@@ -3,7 +3,6 @@ package goodreads
 import (
 	"errors"
 	"image"
-	"time"
 
 	"github.com/revan/eink-c2/internal/render"
 	"github.com/revan/eink-c2/internal/render/font"
@@ -19,16 +18,14 @@ const (
 	gridRows   = 2
 	gridGapX   = 8
 	gridGapY   = 12
-	coverPad   = 4 // between a cover and its caption
 	featureTop = 12
 )
 
 var (
-	labelFace   = font.Face{Font: font.Regular(), Scale: 2}
-	titleFace   = font.Face{Font: font.Bold(), Scale: 2}
-	authorFace  = font.Face{Font: font.Regular(), Scale: 2}
-	captionFace = font.Face{Font: font.Regular(), Scale: 2}
-	emptyFace   = font.Face{Font: font.Bold(), Scale: 3}
+	labelFace  = font.Face{Font: font.Regular(), Scale: 2}
+	titleFace  = font.Face{Font: font.Bold(), Scale: 2}
+	authorFace = font.Face{Font: font.Regular(), Scale: 2}
+	emptyFace  = font.Face{Font: font.Bold(), Scale: 3}
 	// placeholderFace labels a missing cover.
 	placeholderFace = font.Face{Font: font.Regular(), Scale: 1}
 )
@@ -45,10 +42,6 @@ func (p *Page) Render(data any, size image.Point) (*image.Paletted, error) {
 // Draw renders d. It is separate from Render so tests can draw fixtures.
 func Draw(d Data, size image.Point) *image.Paletted {
 	img := render.New(size)
-	loc := d.Location
-	if loc == nil {
-		loc = time.UTC
-	}
 	if d.Featured == nil {
 		// Both shelves empty: one centered line.
 		const msg = "Not reading anything"
@@ -59,7 +52,7 @@ func Draw(d Data, size image.Point) *image.Paletted {
 	left := image.Rect(margin, margin, margin+leftWidth, size.Y-margin)
 	right := image.Rect(left.Max.X+columnGap, margin, size.X-margin, size.Y-margin)
 	drawFeatured(img, left, d)
-	drawGrid(img, right, d.Recent, loc)
+	drawGrid(img, right, d.Recent)
 	return img
 }
 
@@ -95,7 +88,9 @@ func drawFeatured(img *image.Paletted, r image.Rectangle, d Data) {
 	centered(img, authorFace, r.Min.X, r.Dx(), y, authorFace.Truncate(b.Author, r.Dx()))
 }
 
-func drawGrid(img *image.Paletted, r image.Rectangle, books []Book, loc *time.Location) {
+// drawGrid draws covers in a grid. The widget has no read dates, so there
+// are no captions and the covers get the whole cell.
+func drawGrid(img *image.Paletted, r image.Rectangle, books []Book) {
 	cellW := (r.Dx() - (gridCols-1)*gridGapX) / gridCols
 	cellH := (r.Dy() - (gridRows-1)*gridGapY) / gridRows
 	for i, b := range books {
@@ -104,12 +99,7 @@ func drawGrid(img *image.Paletted, r image.Rectangle, books []Book, loc *time.Lo
 		}
 		col, row := i%gridCols, i/gridCols
 		cell := image.Rect(0, 0, cellW, cellH).Add(image.Pt(r.Min.X+col*(cellW+gridGapX), r.Min.Y+row*(cellH+gridGapY)))
-		box := cell
-		box.Max.Y -= captionFace.LineHeight() + coverPad
-		cover := drawCover(img, box, &b)
-		if !b.ReadAt.IsZero() {
-			centered(img, captionFace, cell.Min.X, cell.Dx(), cover.Max.Y+coverPad, b.ReadAt.In(loc).Format("Jan 2"))
-		}
+		drawCover(img, cell, &b)
 	}
 }
 

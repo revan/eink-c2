@@ -1,14 +1,14 @@
 // Package goodreads is a page showing a Goodreads user's current book and
-// recently read covers, from the user's public shelf RSS feeds.
+// recently read covers, from the user's public shelf widgets.
 package goodreads
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
-	"encoding/xml"
-	"errors"
 	"fmt"
+	"hash/fnv"
 	"image"
 	_ "image/gif" // covers come as JPEG, sometimes PNG or GIF
 	_ "image/jpeg"
@@ -16,9 +16,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/revan/eink-c2/internal/pages"
 )
@@ -34,10 +34,10 @@ const (
 	// gridSize is how many recently read covers the grid shows.
 	gridSize = 6
 	// Limits on what is downloaded and decoded.
-	maxFeedBytes  = 4 << 20
-	maxCoverBytes = 4 << 20
-	maxCoverSide  = 4000
-	coverWorkers  = 4
+	maxWidgetBytes = 1 << 20
+	maxCoverBytes  = 4 << 20
+	maxCoverSide   = 4000
+	coverWorkers   = 4
 )
 
 // New is the page's factory.
@@ -53,18 +53,13 @@ func New(raw json.RawMessage, env pages.Env) (pages.Page, error) {
 	if client == nil {
 		client = pages.NewHTTPClient()
 	}
-	loc := env.Location
-	if loc == nil {
-		loc = time.UTC
-	}
-	return &Page{params: p, client: client, loc: loc, baseURL: defaultBaseURL, covers: map[string]image.Image{}}, nil
+	return &Page{params: p, client: client, baseURL: defaultBaseURL, covers: map[string]image.Image{}}, nil
 }
 
 // Page is the Goodreads page.
 type Page struct {
 	params  Params
 	client  *http.Client
-	loc     *time.Location
 	baseURL string
 
 	mu     sync.Mutex
@@ -80,8 +75,8 @@ type Book struct {
 	CoverURL string
 	// Cover is nil if there is no cover or it couldn't be loaded.
 	Cover image.Image
-	// ReadAt is when the user finished the book; zero if unknown.
-	ReadAt time.Time
+	// Rating is the user's rating, 0 (none) to 5.
+	Rating int
 }
 
 // Data is what Fetch returns and Render draws.
@@ -94,22 +89,22 @@ type Data struct {
 	Reading bool
 	// Recent are up to gridSize recently read books, excluding Featured.
 	Recent []Book
-	// Location is the time zone for dates.
-	Location *time.Location
 }
 
 // Fetch reads both shelves and downloads their covers.
 func (p *Page) Fetch(ctx context.Context) (any, error) {
-	reading, err := p.shelf(ctx, "currently-reading", "date_added")
+	// The current book, by date added; then enough read books to feature
+	// one and fill the grid, newest first.
+	readingName, reading, err := p.shelf(ctx, "currently-reading", "date_added", 1)
 	if err != nil {
 		return nil, err
 	}
-	read, err := p.shelf(ctx, "read", "date_read")
+	readName, read, err := p.shelf(ctx, "read", "date_read", gridSize+1)
 	if err != nil {
 		return nil, err
 	}
 	d := Arrange(reading, read)
-	d.Location = p.loc
+	d.UserName = cmp.Or(readingName, readName)
 	p.loadCovers(ctx, &d)
 	return d, nil
 }
@@ -118,12 +113,6 @@ func (p *Page) Fetch(ctx context.Context) (any, error) {
 // current book if any, else the latest read; then the next gridSize read.
 func Arrange(reading, read []Item) Data {
 	var d Data
-	switch {
-	case len(reading) > 0:
-		d.UserName = reading[0].UserName
-	case len(read) > 0:
-		d.UserName = read[0].UserName
-	}
 	books := make([]Book, 0, len(read))
 	for _, it := range read {
 		books = append(books, it.Book())
@@ -138,64 +127,59 @@ func Arrange(reading, read []Item) Data {
 	return d
 }
 
-// Item is one book from a shelf's RSS feed.
-type Item struct {
-	Title      string `xml:"title"`
-	AuthorName string `xml:"author_name"`
-	ImageURL   string `xml:"book_large_image_url"`
-	UserName   string `xml:"user_name"`
-	UserReadAt string `xml:"user_read_at"`
-}
-
-// Book converts a feed item to a Book. Titles are cut at the first ":",
+// Book converts a widget item to a Book. Titles are cut at the first ":",
 // dropping subtitles.
 func (it Item) Book() Book {
 	title, _, _ := strings.Cut(it.Title, ":")
-	b := Book{
+	return Book{
 		Title:    strings.TrimSpace(title),
-		Author:   strings.TrimSpace(it.AuthorName),
-		CoverURL: strings.TrimSpace(it.ImageURL),
+		Author:   it.Author,
+		CoverURL: it.CoverURL,
+		Rating:   it.Rating,
 	}
-	for _, layout := range []string{time.RFC1123Z, time.RFC1123} {
-		if t, err := time.Parse(layout, strings.TrimSpace(it.UserReadAt)); err == nil {
-			b.ReadAt = t
-			break
-		}
-	}
-	return b
 }
 
-type feed struct {
-	Items []Item `xml:"channel>item"`
-}
-
-// ParseFeed parses a shelf's RSS feed.
-func ParseFeed(r io.Reader) ([]Item, error) {
-	var f feed
-	if err := xml.NewDecoder(r).Decode(&f); err != nil {
-		return nil, fmt.Errorf("parse feed: %w", err)
+// WidgetURL returns the widget endpoint URL for a user's shelf.
+//
+// Goodreads caches a widget's settings under its widget_id for the user:
+// once an ID has been requested, later requests with that ID get the first
+// request's settings (num_books included) whatever their own parameters
+// say. So the ID is derived from a hash of the other parameters, and
+// changing any of them gets a fresh widget.
+func WidgetURL(base, userID, shelf, sort string, numBooks int) string {
+	q := url.Values{
+		"cover_position":    {"left"},
+		"cover_size":        {"medium"},
+		"num_books":         {strconv.Itoa(numBooks)},
+		"order":             {"d"},
+		"shelf":             {shelf},
+		"show_author":       {"1"},
+		"show_cover":        {"1"},
+		"show_rating":       {"1"},
+		"show_review":       {"0"},
+		"show_tags":         {"0"},
+		"show_title":        {"1"},
+		"sort":              {sort},
+		"widget_title_size": {"medium"},
+		"widget_width":      {"full"},
 	}
-	return f.Items, nil
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(q.Encode()))
+	// Offset past the small IDs a user's own widgets are likely to have.
+	q.Set("widget_id", strconv.FormatUint(uint64(h.Sum32()%900_000_000)+100_000_000, 10))
+	return base + "/review/custom_widget/" + url.PathEscape(userID) + "?" + q.Encode()
 }
 
-func (p *Page) shelf(ctx context.Context, shelf, sort string) ([]Item, error) {
-	u := p.baseURL + "/review/list_rss/" + url.PathEscape(p.params.UserID) + "?" + url.Values{
-		"shelf": {shelf}, "sort": {sort}, "order": {"d"},
-	}.Encode()
-	body, err := p.get(ctx, u, maxFeedBytes)
+func (p *Page) shelf(ctx context.Context, shelf, sort string, n int) (string, []Item, error) {
+	body, err := p.get(ctx, WidgetURL(p.baseURL, p.params.UserID, shelf, sort, n), maxWidgetBytes)
 	if err != nil {
-		var se statusError
-		if errors.As(err, &se) && se.code == http.StatusNotFound {
-			// Goodreads also answers 404 to requests from datacenter IPs.
-			return nil, fmt.Errorf("shelf %s: not found (bad user ID, private profile, or Goodreads blocking this network): %w", shelf, err)
-		}
-		return nil, fmt.Errorf("shelf %s: %w", shelf, err)
+		return "", nil, fmt.Errorf("shelf %s: %w", shelf, err)
 	}
-	items, err := ParseFeed(bytes.NewReader(body))
+	name, items, err := ParseWidget(body)
 	if err != nil {
-		return nil, fmt.Errorf("shelf %s: %w", shelf, err)
+		return "", nil, fmt.Errorf("shelf %s: %w", shelf, err)
 	}
-	return items, nil
+	return name, items, nil
 }
 
 type statusError struct {

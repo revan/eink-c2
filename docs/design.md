@@ -111,18 +111,33 @@ Unknown fields are rejected.
 
 ## Goodreads page
 
-A port of `trmnl-goodreads`:
+A port of `trmnl-goodreads`. Goodreads retired its shelf RSS feeds, so the
+data comes from the "custom widget" endpoint
+(`/review/custom_widget/<user id>?shelf=...&num_books=...`). It returns
+JavaScript that assigns fixed HTML to `widget_code`: a "<name>'s books"
+header, then one block per book with cover, rating stars, title and author.
+The page decodes the JS string literal and pulls fields out with regular
+expressions keyed on the widget's `gr_custom_*` classes.
 
-- It fetches the currently-reading and read shelves as RSS and parses them
-  with `encoding/xml`.
+- It fetches the currently-reading shelf (1 book, by date added) and the read
+  shelf (7 books, by date read).
 - If something is being read, that book is featured and the grid shows the six
   most recently read. Otherwise the latest finished book is featured and the
   grid shows the next six.
-- Titles are cut at the first `:`. Read dates are shown as `Dec 3`.
-- Covers are fetched from `i.gr-assets.com` and cached by URL. A "nophoto"
-  placeholder cover is drawn as an outlined box.
-- Goodreads returns 404 for RSS requests from datacenter IPs, so CI tests use
-  synthetic fixtures only.
+- Titles are cut at the first `:`.
+- The widget has no read dates, so grid covers have no captions.
+- Widget cover URLs are 98px wide (`._SX98_`). The page rewrites them to
+  `._SX318_`, fetches them from `i.gr-assets.com`, and caches them by URL. A
+  "nophoto" placeholder or a failed download is drawn as an outlined box with
+  the title.
+- Goodreads caches a widget's settings under its `widget_id` for the user: the
+  first request for an ID fixes them, and later parameters are ignored. The
+  page derives `widget_id` from a hash of the other parameters, so changing
+  any of them gets a fresh widget.
+- An unknown user or a private profile gets HTTP 200 with "widget is not
+  correct" text; the page reports it as an error.
+- Tests use synthetic widget responses that copy the real markup, with
+  made-up books.
 
 ## Layout
 
@@ -147,12 +162,12 @@ internal/pages/goodreads/
 
 - `go test -race ./...`. Scheduler and backoff tests use `testing/synctest`
   for virtual time.
-- Golden images with synthetic fixtures (hand-written RSS, generated covers),
-  compared by decoded pixels. Run `make golden` (sets `UPDATE_GOLDEN=1`) to
+- Golden images with synthetic fixtures (widget responses copying the real
+  markup, generated covers), compared by decoded pixels. Run `make golden` (sets `UPDATE_GOLDEN=1`) to
   update them. A mismatch writes the actual image and a diff image to a temp
   directory.
 - Every golden image is also checked against the size cap.
-- The cron parser, BDF loader and RSS parser have fuzz tests.
+- The cron parser, BDF loader and widget parser have fuzz tests.
 
 ## Dependencies
 

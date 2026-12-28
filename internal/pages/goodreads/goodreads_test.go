@@ -11,7 +11,9 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,10 +24,10 @@ import (
 	"github.com/revan/eink-c2/internal/render/rendertest"
 )
 
-// fakeGoodreads serves shelf feeds and generated covers in place of
+// fakeGoodreads serves shelf widgets and generated covers in place of
 // www.goodreads.com and i.gr-assets.com.
 type fakeGoodreads struct {
-	feeds       map[string]string // by shelf
+	widgets     map[string]string // response body by shelf
 	coverFetchs atomic.Int32
 }
 
@@ -34,13 +36,17 @@ func (f *fakeGoodreads) RoundTrip(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: code, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
 	}
 	switch {
-	case r.URL.Host == "www.goodreads.com" && strings.HasPrefix(r.URL.Path, "/review/list_rss/"):
-		feed, ok := f.feeds[r.URL.Query().Get("shelf")]
-		if !ok || r.URL.Path != "/review/list_rss/1" {
-			return respond(http.StatusNotFound, nil)
+	case r.URL.Host == "www.goodreads.com" && r.URL.Path == "/review/custom_widget/1":
+		// Like Goodreads: an unknown shelf still gets 200, with an error
+		// message in place of the widget.
+		body, ok := f.widgets[r.URL.Query().Get("shelf")]
+		if !ok {
+			body = fixture("not-correct.js")
 		}
-		return respond(http.StatusOK, []byte(feed))
-	case r.URL.Host == "i.gr-assets.com" && !strings.Contains(r.URL.Path, "missing"):
+		return respond(http.StatusOK, []byte(body))
+	case r.URL.Host == "www.goodreads.com":
+		return respond(http.StatusNotFound, nil)
+	case r.URL.Host == "i.gr-assets.com" && strings.Contains(r.URL.Path, "._SX318_.") && !strings.Contains(r.URL.Path, "missing"):
 		f.coverFetchs.Add(1)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, syntheticCover(r.URL.Path)); err != nil {
@@ -77,26 +83,29 @@ func syntheticCover(key string) image.Image {
 	return img
 }
 
-func readFixture(t *testing.T, name string) string {
-	t.Helper()
+// fixture returns a file from testdata. The widget fixtures copy the
+// markup of real responses, with made-up books and user.
+func fixture(name string) string {
 	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	return string(b)
 }
 
-// rss builds a minimal feed of items with title|author|cover|read-at.
-func rss(items ...string) string {
+// widget builds a minimal shelf widget in the real format, from books
+// given as "title|author|cover path".
+func widget(books ...string) string {
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0"?><rss version="2.0"><channel>`)
-	for _, it := range items {
-		f := strings.Split(it, "|")
-		fmt.Fprintf(&b, `<item><title><![CDATA[%s]]></title><author_name>%s</author_name>`+
-			`<book_large_image_url>https://i.gr-assets.com/%s</book_large_image_url>`+
-			`<user_name>Ada</user_name><user_read_at>%s</user_read_at></item>`, f[0], f[1], f[2], f[3])
+	b.WriteString(`  var widget_code = '<div class=\"gr_custom_container_9\"><h2 class=\"gr_custom_header_9\"><a href=\"x\">Ada&#39;s books<\/a><\/h2>`)
+	for _, bk := range books {
+		f := strings.Split(bk, "|")
+		fmt.Fprintf(&b, `<div class=\"gr_custom_each_container_9\"><div class=\"gr_custom_book_container_9\"><a href=\"x\">`+
+			`<img alt=\"\" src=\"https://i.gr-assets.com/%s\" /><\/a><\/div>`+
+			`<div class=\"gr_custom_title_9\"><a href=\"x\">%s<\/a><\/div>`+
+			`<div class=\"gr_custom_author_9\">by <a href=\"x\">%s<\/a><\/div><\/div>`, f[2], f[0], f[1])
 	}
-	b.WriteString(`</channel></rss>`)
+	b.WriteString(`<\/div>'\n  var widget_div = document.getElementById('gr_custom_widget_9')`)
 	return b.String()
 }
 
@@ -127,9 +136,9 @@ func fetchAndRender(t *testing.T, p *Page) (Data, *image.Paletted) {
 }
 
 func TestReading(t *testing.T) {
-	fake := &fakeGoodreads{feeds: map[string]string{
-		"currently-reading": readFixture(t, "currently-reading.xml"),
-		"read":              readFixture(t, "read.xml"),
+	fake := &fakeGoodreads{widgets: map[string]string{
+		"currently-reading": fixture("currently-reading.js"),
+		"read":              fixture("read.js"),
 	}}
 	p := newPage(t, fake)
 	d, img := fetchAndRender(t, p)
@@ -137,14 +146,18 @@ func TestReading(t *testing.T) {
 	if !d.Reading || d.UserName != "Ada" || d.Featured.Title != "The Left Hand of Darkness" || d.Featured.Author != "Ursula K. Le Guin" {
 		t.Errorf("featured = %+v, reading %v, user %q", d.Featured, d.Reading, d.UserName)
 	}
-	if len(d.Recent) != 6 || d.Recent[0].Title != "Piranesi" || d.Recent[1].Title != "Łódź Stories" {
+	if len(d.Recent) != 6 || d.Recent[0].Title != "Piranesi" || d.Recent[1].Title != "Łódź Stories" ||
+		d.Recent[5].Title != "Salt & Light — Essays" || d.Recent[5].Author != "Café Writers" {
 		t.Errorf("recent = %+v", d.Recent)
+	}
+	if d.Recent[0].Rating != 5 || d.Recent[2].Rating != 0 || d.Recent[3].Rating != 3 {
+		t.Errorf("ratings = %d %d %d", d.Recent[0].Rating, d.Recent[2].Rating, d.Recent[3].Rating)
+	}
+	if d.Recent[0].Cover == nil {
+		t.Error("cover not loaded (the fake serves only upsized _SX318_ URLs)")
 	}
 	if d.Recent[2].Cover != nil || d.Recent[4].Cover != nil {
 		t.Error("nophoto and failed covers should be nil")
-	}
-	if !d.Recent[5].ReadAt.IsZero() {
-		t.Error("empty user_read_at should be zero")
 	}
 	rendertest.Golden(t, "reading", img)
 
@@ -157,9 +170,9 @@ func TestReading(t *testing.T) {
 }
 
 func TestNotReading(t *testing.T) {
-	fake := &fakeGoodreads{feeds: map[string]string{
-		"currently-reading": rss(),
-		"read":              readFixture(t, "read.xml"),
+	fake := &fakeGoodreads{widgets: map[string]string{
+		"currently-reading": fixture("empty.js"),
+		"read":              fixture("read.js"),
 	}}
 	d, img := fetchAndRender(t, newPage(t, fake))
 	// The latest read book is featured; the grid shifts to the next six.
@@ -170,7 +183,7 @@ func TestNotReading(t *testing.T) {
 }
 
 func TestEmpty(t *testing.T) {
-	fake := &fakeGoodreads{feeds: map[string]string{"currently-reading": rss(), "read": rss()}}
+	fake := &fakeGoodreads{widgets: map[string]string{"currently-reading": fixture("empty.js"), "read": fixture("empty.js")}}
 	d, img := fetchAndRender(t, newPage(t, fake))
 	if d.Featured != nil || len(d.Recent) != 0 {
 		t.Errorf("data = %+v", d)
@@ -179,30 +192,30 @@ func TestEmpty(t *testing.T) {
 }
 
 func TestFewBooksLongTitle(t *testing.T) {
-	fake := &fakeGoodreads{feeds: map[string]string{
-		"currently-reading": rss("The Extraordinarily Long and Winding Title of a Book That Never Seems to End|An Author With A Rather Long Name Indeed|long._SX318_.jpg|"),
-		"read":              rss("Only One|Someone|one._SX318_.jpg|Tue, 01 Dec 2026 23:30:00 -0800"),
+	fake := &fakeGoodreads{widgets: map[string]string{
+		"currently-reading": widget("The Extraordinarily Long and Winding Title of a Book That Never Seems to End|An Author With A Rather Long Name Indeed|long._SX98_.jpg"),
+		"read":              widget("Only One|Someone|one._SX98_.jpg"),
 	}}
 	d, img := fetchAndRender(t, newPage(t, fake))
 	if len(d.Recent) != 1 {
 		t.Errorf("recent = %+v", d.Recent)
-	}
-	// 23:30 Pacific on Dec 1 is Dec 2 in New York, the configured zone.
-	if got := d.Recent[0].ReadAt.In(d.Location).Format("Jan 2"); got != "Dec 2" {
-		t.Errorf("read date = %s, want Dec 2", got)
 	}
 	rendertest.Golden(t, "few-books-long-title", img)
 }
 
 func TestFeedErrors(t *testing.T) {
 	cases := map[string]map[string]string{
-		"404":     {"read": rss()},
-		"bad xml": {"currently-reading": "<rss><channel><item>", "read": rss()},
+		"not correct":  {"read": fixture("empty.js")}, // currently-reading gets not-correct.js
+		"not js":       {"currently-reading": "<html>oops</html>", "read": fixture("empty.js")},
+		"unterminated": {"currently-reading": "var widget_code = '<div class=\\\"gr_custom_container_1", "read": fixture("empty.js")},
+		"no title":     {"currently-reading": widget("|Someone|x._SX98_.jpg"), "read": fixture("empty.js")},
 	}
-	for name, feeds := range cases {
-		_, err := newPage(t, &fakeGoodreads{feeds: feeds}).Fetch(context.Background())
+	for name, widgets := range cases {
+		_, err := newPage(t, &fakeGoodreads{widgets: widgets}).Fetch(context.Background())
 		if err == nil {
 			t.Errorf("%s: no error", name)
+		} else {
+			t.Logf("%s: %v", name, err)
 		}
 	}
 }
@@ -215,11 +228,88 @@ func TestParams(t *testing.T) {
 	}
 }
 
-func FuzzParseFeed(f *testing.F) {
-	f.Add(rss("A: B|C|d.jpg|Tue, 01 Dec 2026 23:30:00 -0800"))
-	f.Add(rss())
+func TestParseWidget(t *testing.T) {
+	name, items, err := ParseWidget([]byte(fixture("read.js")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "Ada" || len(items) != 7 {
+		t.Fatalf("name %q, %d items", name, len(items))
+	}
+	want := Item{
+		Title:    "Łódź Stories: Tales from a City",
+		Author:   "Zofia Nałkowska",
+		CoverURL: "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1700000003l/3._SX318_.jpg",
+		Rating:   4,
+	}
+	if items[1] != want {
+		t.Errorf("item 2 = %+v\nwant     %+v", items[1], want)
+	}
+	if !strings.Contains(items[2].CoverURL, "/nophoto/") {
+		t.Errorf("nophoto URL changed: %s", items[2].CoverURL)
+	}
+}
+
+func TestUnquoteJS(t *testing.T) {
+	cases := map[string]string{
+		`plain'rest`:                  "plain",
+		`a\'b\"c\\d\/e'`:              `a'b"c\d/e`,
+		`\n\t\x41\u00e9'`:             "\n\tAé",
+		`\ud83d\udcda'`:               "📚",
+		`\u0141\u00f3d\u017a'`:        "Łódź",
+		"raw — utf8'":                 "raw — utf8",
+		`line\` + "\n" + `continued'`: "linecontinued",
+	}
+	for in, want := range cases {
+		got, ok := unquoteJS(in)
+		if !ok || got != want {
+			t.Errorf("unquoteJS(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{`no end`, `bad \u12'`, `trailing \`} {
+		if _, ok := unquoteJS(in); ok {
+			t.Errorf("unquoteJS(%q) ok", in)
+		}
+	}
+}
+
+func TestWidgetURL(t *testing.T) {
+	a := WidgetURL("https://www.goodreads.com", "1", "read", "date_read", 7)
+	b := WidgetURL("https://www.goodreads.com", "1", "read", "date_read", 8)
+	u, err := url.Parse(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if u.Path != "/review/custom_widget/1" || q.Get("shelf") != "read" || q.Get("num_books") != "7" || q.Get("sort") != "date_read" {
+		t.Errorf("url = %s", a)
+	}
+	if id, _ := strconv.Atoi(q.Get("widget_id")); id < 100_000_000 {
+		t.Errorf("widget_id = %q", q.Get("widget_id"))
+	}
+	if a != WidgetURL("https://www.goodreads.com", "1", "read", "date_read", 7) {
+		t.Error("widget_id not stable")
+	}
+	if idOf(t, a) == idOf(t, b) {
+		t.Error("changing num_books kept the widget_id, so Goodreads would serve the cached setting")
+	}
+}
+
+func idOf(t *testing.T, s string) string {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Query().Get("widget_id")
+}
+
+func FuzzParseWidget(f *testing.F) {
+	f.Add(fixture("read.js"))
+	f.Add(fixture("empty.js"))
+	f.Add(fixture("not-correct.js"))
 	f.Fuzz(func(t *testing.T, src string) {
-		items, err := ParseFeed(strings.NewReader(src))
+		_, items, err := ParseWidget([]byte(src))
 		if err != nil {
 			return
 		}

@@ -23,7 +23,7 @@
 			"page": "goodreads",
 			"schedule": "0 6 * * *",
 			// The number in your Goodreads profile URL. The profile must be
-			// public, and Goodreads refuses requests from datacenter IPs.
+			// public.
 			"params": {"user_id": "60777804"},
 		},
 	},
