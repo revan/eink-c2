@@ -1,0 +1,32 @@
+# Deploy: copy eink-c2.example.hujson to eink-c2.hujson, edit it, then
+#   docker compose up -d --build
+# The config is read at startup; after editing it, run
+#   docker compose restart
+services:
+  eink-c2:
+    build: .
+    image: eink-c2
+    container_name: eink-c2
+    restart: unless-stopped
+    ports:
+      # host:container. The container side must match "listen" in the
+      # config; base_url must use the host side.
+      - "8080:8080"
+    volumes:
+      # Long syntax so a missing file is an error, not an empty directory.
+      - type: bind
+        source: ./eink-c2.hujson
+        target: /config/eink-c2.hujson
+        read_only: true
+        bind:
+          create_host_path: false
+    # The server writes nothing to disk; all state is in memory.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

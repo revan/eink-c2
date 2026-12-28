@@ -1,0 +1,9 @@
+# Only the server's sources go into the build context. The config is
+# mounted at run time, never baked into the image.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+**/testdata/
+**/*_test.go

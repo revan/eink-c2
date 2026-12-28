@@ -175,6 +175,36 @@ internal/pages/goodreads/
 Lint and vulnerability tools live in `tools/go.mod`, out of the server's
 module.
 
+## Docker
+
+The `Dockerfile` builds a static binary and copies it onto
+`gcr.io/distroless/static-debian12:nonroot`, which has CA certificates and
+runs as UID 65532. There is no shell. `compose.yaml` builds the image on the
+host and runs it with a read-only root filesystem, no capabilities and a
+128 MB memory limit (it uses about 15 MB). There is no healthcheck:
+`restart: unless-stopped` covers crashes.
+
+```sh
+cp eink-c2.example.hujson eink-c2.hujson   # gitignored; edit it
+docker compose up -d --build                # deploy or update
+docker compose restart                      # after editing the config
+docker compose logs -f
+```
+
+The config is bind-mounted read-only at `/config/eink-c2.hujson`. In a
+container:
+
+- `listen` is the address inside the container. Leave it at `":8080"` and
+  change the host port in `compose.yaml` (`"9000:8080"`).
+- `base_url` is the URL the device uses to reach the host: the host's LAN
+  name or IP and the published port, e.g. `http://192.168.1.20:8080`. Not
+  `localhost` or the container name. Point the device's custom server URL at
+  the same address.
+- `timezone` alone sets the schedule zone; the container's `TZ` is ignored.
+- The file must be readable by UID 65532 (`chmod 644`).
+- A bad config makes the server exit at startup, and the container
+  restarts in a loop. `docker compose logs` shows the error.
+
 ## Deferred
 
-gokrazy and Docker packaging.
+gokrazy packaging.
