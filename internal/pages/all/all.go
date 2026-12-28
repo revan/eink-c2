@@ -3,12 +3,14 @@ package all
 
 import (
 	"github.com/revan/eink-c2/internal/pages"
+	"github.com/revan/eink-c2/internal/pages/goodreads"
 	"github.com/revan/eink-c2/internal/pages/message"
 )
 
 // Registry returns every page, by the name the config uses.
 func Registry() pages.Registry {
 	return pages.Registry{
-		"message": message.New,
+		"goodreads": goodreads.New,
+		"message":   message.New,
 	}
 }

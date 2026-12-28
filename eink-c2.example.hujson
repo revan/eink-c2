@@ -18,5 +18,13 @@
 			"schedule": "0 7 * * *",
 			"params": {"title": "Hello", "text": "eink-c2 is working."},
 		},
+		"AA:BB:CC:DD:EE:00": {
+			"name": "bookshelf",
+			"page": "goodreads",
+			"schedule": "0 6 * * *",
+			// The number in your Goodreads profile URL. The profile must be
+			// public, and Goodreads refuses requests from datacenter IPs.
+			"params": {"user_id": "60777804"},
+		},
 	},
 }

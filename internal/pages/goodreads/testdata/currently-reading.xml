@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <xhtml:meta xmlns:xhtml="http://www.w3.org/1999/xhtml" name="robots" content="noindex" />
+    <title>Ada's bookshelf: currently-reading</title>
+    <copyright><![CDATA[Copyright (C) 2026 Goodreads Inc. All rights reserved.]]></copyright>
+    <link><![CDATA[https://www.goodreads.com/review/list_rss/1?shelf=currently-reading]]></link>
+    <atom:link href="https://www.goodreads.com/review/list_rss/1?shelf=currently-reading" rel="self" type="application/rss+xml"/>
+    <description><![CDATA[Ada's bookshelf: currently-reading]]></description>
+    <language>en-US</language>
+    <lastBuildDate>Mon, 28 Dec 2026 07:00:00 -0800</lastBuildDate>
+    <ttl>60</ttl>
+    <item>
+      <guid><![CDATA[https://www.goodreads.com/review/show/100?utm_medium=api&utm_source=rss]]></guid>
+      <pubDate><![CDATA[Fri, 18 Dec 2026 09:12:44 -0800]]></pubDate>
+      <title>The Left Hand of Darkness: A Novel of the Hainish Cycle</title>
+      <link><![CDATA[https://www.goodreads.com/review/show/100?utm_medium=api&utm_source=rss]]></link>
+      <book_id>18423</book_id>
+      <book_image_url><![CDATA[https://i.gr-assets.com/images/S/books/featured._SY75_.jpg]]></book_image_url>
+      <book_small_image_url><![CDATA[https://i.gr-assets.com/images/S/books/featured._SY75_.jpg]]></book_small_image_url>
+      <book_medium_image_url><![CDATA[https://i.gr-assets.com/images/S/books/featured._SX98_.jpg]]></book_medium_image_url>
+      <book_large_image_url><![CDATA[https://i.gr-assets.com/images/S/books/featured._SX318_.jpg]]></book_large_image_url>
+      <book_description><![CDATA[A groundbreaking work of science fiction.]]></book_description>
+      <book id="18423"><num_pages>304</num_pages></book>
+      <author_name>Ursula K. Le Guin</author_name>
+      <isbn>0441478123</isbn>
+      <user_name>Ada</user_name>
+      <user_rating>0</user_rating>
+      <user_read_at></user_read_at>
+      <user_date_added><![CDATA[Fri, 18 Dec 2026 09:12:44 -0800]]></user_date_added>
+      <user_date_created><![CDATA[Fri, 18 Dec 2026 09:12:44 -0800]]></user_date_created>
+      <user_shelves>currently-reading</user_shelves>
+      <user_review></user_review>
+      <average_rating>4.09</average_rating>
+      <book_published>1969</book_published>
+      <description><![CDATA[<a href="https://www.goodreads.com/book/show/18423"><img alt="cover" src="x"/></a>]]></description>
+    </item>
+  </channel>
+</rss>
