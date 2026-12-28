@@ -9,15 +9,15 @@ to run on a resource-constrained Docker host or on gokrazy.
 
 | Endpoint | Behavior |
 |---|---|
-| `GET /api/setup` | Returns `status: 200`, a dummy `api_key`, and the MAC (`ID` header) as `friendly_id`. |
+| `GET /api/setup` | Returns `status: 200`, a fixed `api_key`, and the MAC's last 6 hex digits as `friendly_id`. |
 | `GET /api/display` | Returns the device's current image. `refresh_rate` is a JSON number. |
 | `POST /api/log` | Stores entries in a per-device in-memory ring buffer. |
-| `GET /images/<filename>` | Serves an encoded image from memory with the correct `Content-Type`. |
+| `GET /images/<filename>.png` | Serves an encoded image from memory as `image/png`. Images stay downloadable for 2 hours after they were last handed out. |
 | `GET /status` | HTML status page: devices, pages, recent device and server logs. |
 | `GET /preview/<device>` | The device's current image, for layout work in a browser. |
 
 - `Access-Token` is ignored. The server never sends `reset_firmware: true` or
-  offers firmware updates.
+  offers firmware updates. `special_function` is always `none`.
 - `image_url` is built from `base_url` in the config, falling back to the
   request's `Host` header.
 - An unknown MAC gets a "not configured" screen showing its MAC, refreshing
@@ -69,16 +69,20 @@ tested against fixtures and retried without network calls.
 - At each scheduled time the server fetches and renders the key. On startup
   every key is rendered at once. Failures retry with backoff; the clock may not
   be set at early boot on gokrazy, so TLS can fail for a while.
-- `refresh_rate` is the seconds until the device's next scheduled time plus a
-  small slack, with a floor of 60 s. A device that wakes early gets the same
-  filename and a short `refresh_rate`.
+- `refresh_rate` is the seconds until the next refresh attempt for the
+  device's key (its next scheduled time, or a sooner retry after a failure)
+  plus 30 s of slack, with a floor of 60 s. A device that wakes early gets the
+  same filename and a short `refresh_rate`.
+- Waits are taken in steps of at most a minute against the wall clock, so a
+  clock jump (NTP setting the time at boot, suspend) is noticed promptly.
 - All state is in memory. Until the first fetch succeeds a device gets a
-  "starting up" screen with a short refresh. If there has never been a
-  successful fetch, it gets an error screen.
+  "starting up" screen with a short refresh; after 3 failed attempts with no
+  success it gets an error screen showing the error.
 
 ### Markers
 
-A stale marker (data older than two schedule periods) and a low-battery marker
+A stale marker (two scheduled refreshes have passed, plus 10 minutes, since
+the last success) and a low-battery marker
 (voltage below a configurable threshold, default 3.5 V, with 0.1 V hysteresis)
 share one corner of the screen. Battery is per device, so markers are drawn at
 request time over a copy of the shared image, and the result is cached by
@@ -126,13 +130,16 @@ A port of `trmnl-goodreads`:
 cmd/eink-c2/                 server
 cmd/render/                  dev CLI: render a page to a PNG
 internal/config/             config types, loading, validation
-internal/byos/               HTTP handlers
+internal/byos/               HTTP handlers, markers, status page
 internal/schedule/           cron parsing and next-time computation
 internal/scheduler/          refresh loop, render cache, backoff
 internal/render/             palette, dither, encode, layout helpers
 internal/render/font/        BDF loader and text drawing
-internal/status/             ring buffers and status page
-internal/pages/              Page interface and registry
+internal/render/rendertest/  golden image comparison
+internal/status/             telemetry, battery hysteresis, log ring buffers
+internal/pages/              Page interface, HTTP client
+internal/pages/all/          registry of every page
+internal/pages/message/      fixed-text page; also draws system screens
 internal/pages/goodreads/
 ```
 

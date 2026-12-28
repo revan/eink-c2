@@ -1,0 +1,22 @@
+// eink-c2 config. HuJSON: JSON with comments and trailing commas.
+// Read once at startup; restart to apply changes.
+{
+	"listen": ":8080",
+	// The URL devices use to reach this server; image_url is built from it.
+	// If omitted, each request's Host header is used.
+	"base_url": "http://byos.lan:8080",
+	// IANA time zone for schedules and dates.
+	"timezone": "America/New_York",
+	// Below this battery voltage, a device's screen shows "Low battery".
+	"low_battery_volts": 3.5,
+	"devices": {
+		// Device MAC address, as shown on the device's setup screen.
+		"AA:BB:CC:DD:EE:FF": {
+			"name": "kitchen",
+			"page": "message",
+			// Cron: minute hour day-of-month month day-of-week, in "timezone".
+			"schedule": "0 7 * * *",
+			"params": {"title": "Hello", "text": "eink-c2 is working."},
+		},
+	},
+}

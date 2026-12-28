@@ -17,7 +17,7 @@ linters:
     rules:
       # Test code, and helpers only tests import.
       - path: (_test\.go|internal/render/rendertest/)
-        linters: [gosec]
+        linters: [gosec, noctx]
 
 formatters:
   enable:
