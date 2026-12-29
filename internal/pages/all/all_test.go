@@ -14,7 +14,7 @@ func TestExampleConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Devices) != 2 {
+	if len(cfg.Devices) != 3 {
 		t.Errorf("%d devices", len(cfg.Devices))
 	}
 }

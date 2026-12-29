@@ -15,6 +15,7 @@
 			"name": "kitchen",
 			"page": "message",
 			// Cron: minute hour day-of-month month day-of-week, in "timezone".
+			// Or a list of them.
 			"schedule": "0 7 * * *",
 			"params": {"title": "Hello", "text": "eink-c2 is working."},
 		},
@@ -25,6 +26,33 @@
 			// The number in your Goodreads profile URL. The profile must be
 			// public.
 			"params": {"user_id": "60777804"},
+		},
+		"AA:BB:CC:DD:EE:01": {
+			"name": "hallway",
+			"page": "mta-arrivals",
+			// A list of cron expressions: the device refreshes whenever any
+			// fires. Here, every 3 minutes on weekday mornings, hourly
+			// otherwise.
+			"schedule": ["*/3 6-9 * * mon-fri", "0 * * * *"],
+			"params": {
+				// Shown at the top. One physical station can have several
+				// GTFS station IDs, one per line group.
+				"title": "Court Sq",
+				// GTFS station IDs, without the N/S platform suffix. Look
+				// them up in internal/pages/mtaarrivals/stops.tsv.
+				"stations": ["F09", "G22", "719"],
+				// One row each. "line" is the GTFS route ID (shuttles are GS,
+				// FS and H); "direction" is "N" or "S".
+				"lines": [
+					{"line": "7", "direction": "S"},
+					{"line": "E", "direction": "S"},
+					{"line": "M", "direction": "S"},
+					{"line": "G", "direction": "S"},
+				],
+				// Optional: leave out trains arriving sooner than this,
+				// such as the walk to the platform.
+				"min_minutes": 3,
+			},
 		},
 	},
 }
