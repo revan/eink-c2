@@ -194,9 +194,9 @@ Upcoming subway trains at one station, from the MTA's GTFS-Realtime feeds
 - Layout: one row per line and direction, with the line's bullet, the
   row's usual destination, and as many times as fit. With few rows the
   destination sits over large times; with many it is a column beside
-  them. A train going elsewhere (a short turn, another branch) gets a
-  letter by its time, and notes at the bottom name the destinations.
-  Up to 12 rows.
+  them. The usual destination is the one most of the row's trains go
+  to; trains going elsewhere (a short turn, another branch) are not
+  marked. Up to 12 rows.
 - Tests encode synthetic feeds with `protowire`, plus a real G feed
   fixture for the decoder.
 

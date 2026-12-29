@@ -11,8 +11,7 @@ import (
 
 // Layout: a header with the title and the feed time over a rule, then one
 // row per line and direction. A row has the line's bullet, the usual
-// destination, and as many times as fit. Times for trains going somewhere
-// else carry a letter, explained in notes at the bottom.
+// destination, and as many times as fit.
 //
 // Tall rows (few lines) stack the destination over large times; short
 // rows put the destination in a column left of the times.
@@ -32,8 +31,6 @@ const (
 	maxBadgeFlat = 40
 	badgeGap     = 16
 	destColumn   = 230
-	noteGap      = 28
-	notesTop     = 6
 )
 
 var (
@@ -41,8 +38,6 @@ var (
 	updatedFace = font.Face{Font: font.Regular(), Scale: 2}
 	destFace    = font.Face{Font: font.Regular(), Scale: 2}
 	emptyFace   = font.Face{Font: font.Regular(), Scale: 2}
-	noteFace    = font.Face{Font: font.Regular(), Scale: 2}
-	noteKeyFace = font.Face{Font: font.Bold(), Scale: 2}
 )
 
 // Render draws the page.
@@ -68,47 +63,28 @@ func Draw(d Data, size image.Point) *image.Paletted {
 	y += ruleH
 	body := image.Rect(margin, y, size.X-margin, size.Y-margin)
 
-	// Notes take space from the rows, and the rows decide which notes are
-	// needed: lay out once without notes to find them, then again with
-	// room for them.
-	var n notes
-	drawRows(nil, body, d.Rows, &n)
-	var noteLines [][]note
-	if len(n.list) > 0 {
-		noteLines = wrapNotes(n.list, body.Dx())
-		body.Max.Y -= notesTop + len(noteLines)*noteFace.LineHeight()
-		reserved := len(noteLines)
-		n = notes{}
-		drawRows(img, body, d.Rows, &n)
-		noteLines = wrapNotes(n.list, body.Dx())
-		noteLines = noteLines[:min(len(noteLines), reserved)]
-	} else {
-		drawRows(img, body, d.Rows, &n)
-	}
-	drawNotes(img, image.Pt(body.Min.X, body.Max.Y+notesTop), noteLines)
+	drawRows(img, body, d.Rows)
 	return img
 }
 
-// drawRows lays out rows in r, drawing them if img isn't nil, and records
-// the notes the drawn times need.
-func drawRows(img *image.Paletted, r image.Rectangle, rows []Row, n *notes) {
+// drawRows draws rows in r, top-aligned, sharing its height.
+func drawRows(img *image.Paletted, r image.Rectangle, rows []Row) {
 	if len(rows) == 0 {
 		return
 	}
 	rowH := min(r.Dy()/len(rows), maxRowH)
 	for i, row := range rows {
 		rr := image.Rect(r.Min.X, r.Min.Y+i*rowH, r.Max.X, r.Min.Y+(i+1)*rowH)
-		if img != nil && i > 0 {
+		if i > 0 {
 			render.Fill(img, image.Rect(rr.Min.X, rr.Min.Y-sepH/2, rr.Max.X, rr.Min.Y+sepH-sepH/2), render.LightGray)
 		}
-		drawRow(img, rr, row, n)
+		drawRow(img, rr, row)
 	}
 }
 
-func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
+func drawRow(img *image.Paletted, rr image.Rectangle, row Row) {
 	in := image.Rect(rr.Min.X, rr.Min.Y+rowPad, rr.Max.X, rr.Max.Y-rowPad)
-	main := mainDestination(row)
-	label := main
+	label := mainDestination(row)
 	if label == "" {
 		label = map[string]string{"N": "Northbound", "S": "Southbound"}[row.Direction]
 	}
@@ -118,9 +94,7 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 	if stacked {
 		d = bulletSize(min(in.Dy(), maxBadge))
 	}
-	if img != nil {
-		drawBullet(img, image.Pt(in.Min.X+d/2, in.Min.Y+in.Dy()/2), d, lines[row.Line])
-	}
+	drawBullet(img, image.Pt(in.Min.X+d/2, in.Min.Y+in.Dy()/2), d, lines[row.Line])
 	x := in.Min.X + d + badgeGap
 
 	var timeFace font.Face
@@ -132,9 +106,7 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 		}
 		h := destFace.LineHeight() + 6 + timeFace.LineHeight()
 		top := in.Min.Y + (in.Dy()-h)/2
-		if img != nil {
-			destFace.Draw(img, image.Pt(x, top), destFace.Truncate(label, in.Max.X-x), render.Black)
-		}
+		destFace.Draw(img, image.Pt(x, top), destFace.Truncate(label, in.Max.X-x), render.Black)
 		timesX, timesY = x, top+destFace.LineHeight()+6
 	} else {
 		timeFace = font.Face{Font: font.Regular(), Scale: 2}
@@ -142,50 +114,29 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 			timeFace.Scale = 3
 		}
 		timesY = in.Min.Y + (in.Dy()-timeFace.LineHeight())/2
-		if img != nil {
-			// Baselines of the destination and times line up.
-			y := timesY + timeFace.Ascent() - destFace.Ascent()
-			destFace.Draw(img, image.Pt(x, y), destFace.Truncate(label, destColumn), render.Black)
-		}
+		// Baselines of the destination and times line up.
+		y := timesY + timeFace.Ascent() - destFace.Ascent()
+		destFace.Draw(img, image.Pt(x, y), destFace.Truncate(label, destColumn), render.Black)
 		timesX = x + destColumn + badgeGap
 	}
-	drawTimes(img, row, main, image.Pt(timesX, timesY), in.Max.X, timeFace, n)
+	drawTimes(img, row, image.Pt(timesX, timesY), in.Max.X, timeFace)
 }
 
 // drawTimes draws a row's times from pt, as many as fit before right.
-func drawTimes(img *image.Paletted, row Row, main string, pt image.Point, right int, face font.Face, n *notes) {
+func drawTimes(img *image.Paletted, row Row, pt image.Point, right int, face font.Face) {
 	if len(row.Arrivals) == 0 {
-		if img != nil {
-			y := pt.Y + face.Ascent() - emptyFace.Ascent()
-			emptyFace.Draw(img, image.Pt(pt.X, y), "No trains", render.DarkGray)
-		}
+		y := pt.Y + face.Ascent() - emptyFace.Ascent()
+		emptyFace.Draw(img, image.Pt(pt.X, y), "No trains", render.DarkGray)
 		return
 	}
-	key := font.Face{Font: font.Bold(), Scale: max(1, face.Scale/2)}
 	gap := 8 * face.Scale
 	x := pt.X
 	for _, a := range row.Arrivals {
 		s := clock(a.Time)
-		w := face.Measure(s)
-		var letter string
-		if a.Destination != main {
-			letter = n.peek(a.Destination)
-			w += key.Measure(letter)
-		}
-		if x+w > right {
+		if x+face.Measure(s) > right {
 			break
 		}
-		if letter != "" {
-			n.add(a.Destination)
-		}
-		if img != nil {
-			end := face.Draw(img, image.Pt(x, pt.Y), s, render.Black)
-			if letter != "" {
-				// A superscript: tops of the letter and the digits line up.
-				key.Draw(img, image.Pt(end, pt.Y+face.Scale), letter, render.Black)
-			}
-		}
-		x += w + gap
+		x = face.Draw(img, image.Pt(x, pt.Y), s, render.Black) + gap
 	}
 }
 
@@ -201,71 +152,6 @@ func mainDestination(row Row) string {
 		}
 	}
 	return best
-}
-
-// note explains a letter on a time: the train's destination.
-type note struct {
-	key, destination string
-}
-
-// notes assigns letters to destinations in the order they're drawn.
-type notes struct {
-	list []note
-}
-
-func (n *notes) peek(dest string) string {
-	for _, e := range n.list {
-		if e.destination == dest {
-			return e.key
-		}
-	}
-	const keys = "abcdefghijklmnopqrstuvwxyz"
-	if len(n.list) < len(keys) {
-		return keys[len(n.list) : len(n.list)+1]
-	}
-	return "*"
-}
-
-func (n *notes) add(dest string) {
-	for _, e := range n.list {
-		if e.destination == dest {
-			return
-		}
-	}
-	n.list = append(n.list, note{n.peek(dest), dest})
-}
-
-func noteWidth(e note) int {
-	return noteKeyFace.Measure(e.key+" ") + noteFace.Measure(e.destination)
-}
-
-// wrapNotes groups notes into lines no wider than width.
-func wrapNotes(list []note, width int) [][]note {
-	var lines [][]note
-	w := 0
-	for _, e := range list {
-		ew := noteWidth(e)
-		if len(lines) == 0 || w+noteGap+ew > width {
-			lines = append(lines, nil)
-			w = -noteGap
-		}
-		lines[len(lines)-1] = append(lines[len(lines)-1], e)
-		w += noteGap + ew
-	}
-	return lines
-}
-
-func drawNotes(img *image.Paletted, pt image.Point, lines [][]note) {
-	y := pt.Y
-	for _, line := range lines {
-		x := pt.X
-		for _, e := range line {
-			x = noteKeyFace.Draw(img, image.Pt(x, y), e.key+" ", render.Black)
-			x = noteFace.Draw(img, image.Pt(x, y), e.destination, render.Black)
-			x += noteGap
-		}
-		y += noteFace.LineHeight()
-	}
 }
 
 // clock formats t as a 12-hour time without am/pm, like 7:05.
