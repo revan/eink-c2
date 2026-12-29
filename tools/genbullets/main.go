@@ -1,0 +1,202 @@
+// Command genbullets pre-renders the mta-arrivals page's subway bullet
+// glyphs, so the server doesn't embed a font or rasterize text.
+//
+//	go generate ./internal/pages/mtaarrivals/
+//
+// It draws each bullet's text in TeX Gyre Heros Bold (a free Helvetica
+// clone, under the GUST Font License) at each bullet diameter, centered
+// in a square cell, thresholded to 1 bit. It writes bullets.png, a sheet
+// with one row per diameter and one column per text, and bullets_gen.go,
+// which embeds the sheet and lists its rows and columns. The page draws
+// the disc and its shade itself.
+//
+// It lives in the tools module so the server module doesn't depend on
+// font packages.
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"flag"
+	"fmt"
+	"go/format"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+)
+
+const (
+	fontZipURL  = "https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros/qhv2.004otf.zip"
+	fontZipName = "texgyreheros-bold.otf"
+	// capFraction is the letters' cap height as a fraction of the bullet
+	// diameter, as on the MTA's bullets.
+	capFraction = 0.6
+	// maxWidthFraction bounds wide texts ("SIR") as a fraction of the
+	// diameter.
+	maxWidthFraction = 0.78
+)
+
+var (
+	// texts are every bullet's text; the page checks it has them all.
+	texts = []string{
+		"1", "2", "3", "4", "5", "6", "7",
+		"A", "B", "C", "D", "E", "F", "G", "J", "L", "M", "N", "Q", "R", "S", "W", "Z",
+		"SIR",
+	}
+	// sizes are the bullet diameters, smallest first.
+	sizes = []int{20, 24, 28, 32, 40, 48, 56, 64}
+)
+
+func main() {
+	fontPath := flag.String("font", "", "read "+fontZipName+" from this path instead of downloading "+fontZipURL)
+	out := flag.String("o", ".", "directory to write bullets.png and bullets_gen.go to")
+	pkg := flag.String("pkg", "mtaarrivals", "package name for bullets_gen.go")
+	flag.Parse()
+	if err := run(*fontPath, *out, *pkg); err != nil {
+		fmt.Fprintln(os.Stderr, "genbullets:", err)
+		os.Exit(1)
+	}
+}
+
+func run(fontPath, out, pkg string) error {
+	var ttf []byte
+	var err error
+	if fontPath != "" {
+		ttf, err = os.ReadFile(fontPath) //nolint:gosec // operator-supplied flag
+	} else {
+		ttf, err = downloadFont()
+	}
+	if err != nil {
+		return err
+	}
+	f, err := opentype.Parse(ttf)
+	if err != nil {
+		return err
+	}
+	var buf sfnt.Buffer
+	const em = 1000
+	m, err := f.Metrics(&buf, fixed.I(em), font.HintingNone)
+	if err != nil {
+		return err
+	}
+	capEm := float64(m.CapHeight) / 64 / em
+
+	width := len(texts) * sizes[len(sizes)-1]
+	height := 0
+	for _, s := range sizes {
+		height += s
+	}
+	// Black on white: black pixels are the glyph.
+	sheet := image.NewPaletted(image.Rect(0, 0, width, height), color.Palette{color.Black, color.White})
+	draw.Draw(sheet, sheet.Rect, image.White, image.Point{}, draw.Src)
+	y := 0
+	for _, d := range sizes {
+		for i, t := range texts {
+			cell, err := glyph(f, capEm, d, t)
+			if err != nil {
+				return fmt.Errorf("%q at %d: %w", t, d, err)
+			}
+			for cy := range d {
+				for cx := range d {
+					if cell.AlphaAt(cx, cy).A >= 0x80 {
+						sheet.SetColorIndex(i*d+cx, y+cy, 0)
+					}
+				}
+			}
+		}
+		y += d
+	}
+
+	var pngBuf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&pngBuf, sheet); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(out, "bullets.png"), pngBuf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(out, "bullets_gen.go"), goSource(pkg), 0o600)
+}
+
+// glyph renders text centered in a d×d cell, its capitals capFraction of
+// d tall, narrowed to fit maxWidthFraction of d.
+func glyph(f *sfnt.Font, capEm float64, d int, text string) (*image.Alpha, error) {
+	size := capFraction * float64(d) / capEm
+	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone})
+	if err != nil {
+		return nil, err
+	}
+	bounds, _ := font.BoundString(face, text)
+	if w := float64(bounds.Max.X-bounds.Min.X) / 64; w > maxWidthFraction*float64(d) {
+		size *= maxWidthFraction * float64(d) / w
+		if face, err = opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone}); err != nil {
+			return nil, err
+		}
+		bounds, _ = font.BoundString(face, text)
+	}
+	// Center the ink horizontally, and the cap height vertically (so a
+	// Q's tail hangs below center, as on the real bullets).
+	inkW := bounds.Max.X - bounds.Min.X
+	x := fixed.I(d)/2 - inkW/2 - bounds.Min.X
+	capPx := fixed.Int26_6(capEm * size * 64)
+	baseline := fixed.I(d)/2 + capPx/2
+
+	cell := image.NewAlpha(image.Rect(0, 0, d, d))
+	dr := font.Drawer{Dst: cell, Src: image.Opaque, Face: face, Dot: fixed.Point26_6{X: x, Y: baseline}}
+	dr.DrawString(text)
+	return cell, nil
+}
+
+func goSource(pkg string) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated by genbullets; DO NOT EDIT.\n\npackage %s\n\nimport _ \"embed\"\n\n", pkg)
+	b.WriteString("// bulletsPNG holds pre-rendered bullet glyphs: one row per bulletSizes\n")
+	b.WriteString("// entry, d pixels tall, and one d×d cell per bulletTexts entry. Black\n")
+	b.WriteString("// pixels are the glyph.\n//\n//go:embed bullets.png\nvar bulletsPNG []byte\n\n")
+	b.WriteString("// bulletSizes are the bullet diameters, smallest first.\n")
+	fmt.Fprintf(&b, "var bulletSizes = %#v\n\n", sizes)
+	b.WriteString("// bulletTexts are the bullets' texts, by column.\n")
+	fmt.Fprintf(&b, "var bulletTexts = %#v\n", texts)
+	src, err := format.Source([]byte(b.String()))
+	if err != nil {
+		panic(err)
+	}
+	return src
+}
+
+func downloadFont() ([]byte, error) {
+	c := &http.Client{Timeout: 2 * time.Minute}
+	resp, err := c.Get(fontZipURL) //nolint:noctx // one-shot dev tool
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", fontZipURL, resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return nil, err
+	}
+	zf, err := zr.Open(fontZipName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = zf.Close() }()
+	return io.ReadAll(zf)
+}

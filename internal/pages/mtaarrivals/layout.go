@@ -3,7 +3,6 @@ package mtaarrivals
 import (
 	"errors"
 	"image"
-	"math"
 	"time"
 
 	"github.com/revan/eink-c2/internal/render"
@@ -115,12 +114,12 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 	}
 	stacked := rr.Dy() >= stackedMinH
 
-	d := min(in.Dy(), maxBadgeFlat)
+	d := bulletSize(min(in.Dy(), maxBadgeFlat))
 	if stacked {
-		d = min(in.Dy(), maxBadge)
+		d = bulletSize(min(in.Dy(), maxBadge))
 	}
 	if img != nil {
-		drawBadge(img, image.Pt(in.Min.X+d/2, in.Min.Y+in.Dy()/2), d, row.Badge)
+		drawBullet(img, image.Pt(in.Min.X+d/2, in.Min.Y+in.Dy()/2), d, lines[row.Line])
 	}
 	x := in.Min.X + d + badgeGap
 
@@ -267,34 +266,6 @@ func drawNotes(img *image.Paletted, pt image.Point, lines [][]note) {
 		}
 		y += noteFace.LineHeight()
 	}
-}
-
-// drawBadge draws a line's bullet: a black disc of diameter d centered at
-// c, with the text in white.
-func drawBadge(img *image.Paletted, c image.Point, d int, text string) {
-	r := float64(d) / 2
-	for dy := range d {
-		fy := float64(dy) + 0.5 - r
-		half := math.Sqrt(max(0, r*r-fy*fy))
-		x0 := int(math.Round(float64(c.X) - half))
-		x1 := int(math.Round(float64(c.X) + half))
-		y := c.Y - d/2 + dy
-		render.Fill(img, image.Rect(x0, y, x1, y+1), render.Black)
-	}
-	// The largest scale that fits inside the disc.
-	face := font.Face{Font: font.Bold(), Scale: 1}
-	for s := 4; s > 1; s-- {
-		f := font.Face{Font: font.Bold(), Scale: s}
-		if f.Measure(text) <= d*7/10 && f.Ascent() <= d*6/10 {
-			face = f
-			break
-		}
-	}
-	// Measure includes the last glyph's trailing pixel column; the
-	// ascent includes a row above the capitals.
-	w := face.Measure(text) - face.Scale
-	asc := face.Ascent() - face.Scale
-	face.Draw(img, image.Pt(c.X-w/2, c.Y-asc/2-face.Scale), text, render.White)
 }
 
 // clock formats t as a 12-hour time without am/pm, like 7:05.

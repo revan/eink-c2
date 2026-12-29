@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -205,7 +207,7 @@ func TestSelect(t *testing.T) {
 		for _, a := range r.Arrivals {
 			s = append(s, fmt.Sprintf("%s>%s", clock(a.Time), a.Destination))
 		}
-		got[r.Badge+r.Direction] = strings.Join(s, " ")
+		got[r.Line+r.Direction] = strings.Join(s, " ")
 	}
 	want := map[string]string{
 		"7S": "7:45>34 St-Hudson Yards 7:48>34 St-Hudson Yards 7:51>34 St-Hudson Yards",
@@ -417,4 +419,45 @@ func FuzzParseFeed(f *testing.F) {
 		}
 		Draw(Select(p, []*Feed{feed}, now, ny), render.OG)
 	})
+}
+
+func TestBullets(t *testing.T) {
+	for id, l := range lines {
+		if !slices.Contains(bulletTexts, l.badge) {
+			t.Errorf("line %s: no pre-rendered bullet %q; add it to tools/genbullets and run go generate", id, l.badge)
+		}
+	}
+	b := bulletSheet().Bounds()
+	h := 0
+	for _, s := range bulletSizes {
+		h += s
+	}
+	if b.Dy() != h || b.Dx() < len(bulletTexts)*bulletSizes[len(bulletSizes)-1] {
+		t.Errorf("bullets.png is %v; want %d tall and %d wide", b.Size(), h, len(bulletTexts)*bulletSizes[len(bulletSizes)-1])
+	}
+	for _, c := range []struct{ d, want int }{{10, 20}, {20, 20}, {39, 32}, {40, 40}, {100, 64}} {
+		if got := bulletSize(c.d); got != c.want {
+			t.Errorf("bulletSize(%d) = %d, want %d", c.d, got, c.want)
+		}
+	}
+}
+
+// TestBulletSheet draws every bullet at every size, for checking the
+// glyphs and shades by eye.
+func TestBulletSheet(t *testing.T) {
+	img := render.New(render.OG)
+	ids := slices.Sorted(maps.Keys(lines))
+	y := 8
+	for _, d := range bulletSizes {
+		x := 8
+		for _, id := range ids {
+			if x+d > render.OG.X {
+				break
+			}
+			drawBullet(img, image.Pt(x+d/2, y+d/2), d, lines[id])
+			x += d + 4
+		}
+		y += d + 6
+	}
+	rendertest.Golden(t, "bullets", img)
 }

@@ -131,8 +131,8 @@ type Data struct {
 
 // Row is one line and direction's upcoming trains.
 type Row struct {
-	// Badge is the text of the line's bullet.
-	Badge     string
+	// Line is the configured line, a GTFS route ID.
+	Line      string
 	Direction string // "N" or "S"
 	Arrivals  []Arrival
 }
@@ -217,7 +217,7 @@ func Select(p Params, feeds []*Feed, now time.Time, loc *time.Location) Data {
 	earliest := now.Add(time.Duration(p.MinMinutes) * time.Minute).Unix()
 	for _, ld := range p.Lines {
 		l := lines[ld.Line]
-		row := Row{Badge: l.badge, Direction: ld.Direction}
+		row := Row{Line: ld.Line, Direction: ld.Direction}
 		seen := map[string]bool{}
 		for _, f := range feeds {
 			for _, t := range f.Trips {

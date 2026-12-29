@@ -182,6 +182,15 @@ Upcoming subway trains at one station, from the MTA's GTFS-Realtime feeds
 - Times are clock times, not countdowns, so a board that is a few minutes
   old is still right. The header shows when the oldest feed used was
   generated.
+- Bullets copy the MTA's: Helvetica-style capitals about 0.6 of the
+  diameter, white (black on yellow), on a disc in the line's brand color
+  (hex values hard-coded from the MTA's brand color sheet). The color
+  becomes its luma, ordered-dithered between the two nearest palette
+  grays. The glyphs are pre-rendered by `tools/genbullets` from TeX Gyre
+  Heros Bold (a free Helvetica clone) at fixed diameters (20-64 px) into
+  `bullets.png` (7.5 KB, 1-bit), so the server embeds no font; the page
+  uses the largest size that fits the row. The generator lives in the
+  tools module to keep font packages out of the server's dependencies.
 - Layout: one row per line and direction, with the line's bullet, the
   row's usual destination, and as many times as fit. With few rows the
   destination sits over large times; with many it is a column beside
@@ -209,6 +218,7 @@ internal/pages/all/          registry of every page
 internal/pages/message/      fixed-text page; also draws system screens
 internal/pages/goodreads/
 internal/pages/mtaarrivals/  (genstops/ regenerates stops.tsv)
+tools/genbullets/            pre-renders mta-arrivals bullet glyphs
 ```
 
 ## Testing
