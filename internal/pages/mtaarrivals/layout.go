@@ -127,7 +127,7 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 	var timeFace font.Face
 	var timesX, timesY int
 	if stacked {
-		timeFace = font.Face{Font: font.Bold(), Scale: 3}
+		timeFace = font.Face{Font: font.Regular(), Scale: 3}
 		if in.Dy() >= destFace.LineHeight()+6+48 {
 			timeFace.Scale = 4
 		}
@@ -138,7 +138,7 @@ func drawRow(img *image.Paletted, rr image.Rectangle, row Row, n *notes) {
 		}
 		timesX, timesY = x, top+destFace.LineHeight()+6
 	} else {
-		timeFace = font.Face{Font: font.Bold(), Scale: 2}
+		timeFace = font.Face{Font: font.Regular(), Scale: 2}
 		if in.Dy() >= 36 {
 			timeFace.Scale = 3
 		}
