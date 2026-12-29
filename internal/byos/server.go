@@ -55,7 +55,7 @@ type Server struct {
 }
 
 type stored struct {
-	img      *scheduler.Image
+	png      []byte
 	lastUsed time.Time
 }
 
@@ -182,7 +182,7 @@ func (s *Server) screen(now time.Time, mac string, lowBattery bool) (*scheduler.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.images[img.Filename] = &stored{img: img, lastUsed: now}
+	s.images[img.Filename] = &stored{png: img.PNG, lastUsed: now}
 	for name, st := range s.images {
 		if now.Sub(st.lastUsed) > imageTTL {
 			delete(s.images, name)
@@ -290,7 +290,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	writePNG(w, st.img.PNG)
+	writePNG(w, st.png)
 }
 
 func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
