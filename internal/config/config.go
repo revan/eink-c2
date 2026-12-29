@@ -39,10 +39,31 @@ type File struct {
 // DeviceFile is one device's entry in the config file.
 type DeviceFile struct {
 	// Name is a label for the status page.
-	Name     string          `json:"name"`
-	Page     string          `json:"page"`
-	Schedule string          `json:"schedule"`
+	Name string `json:"name"`
+	Page string `json:"page"`
+	// Schedule is a cron expression, or a list of them; the device
+	// refreshes whenever any of them fires.
+	Schedule Crons           `json:"schedule"`
 	Params   json.RawMessage `json:"params"`
+}
+
+// Crons is a list of cron expressions. In JSON it is a string or an array
+// of strings.
+type Crons []string
+
+// UnmarshalJSON accepts a string or an array of strings.
+func (c *Crons) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		*c = Crons{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return errors.New("schedule: want a cron expression or a list of them")
+	}
+	*c = many
+	return nil
 }
 
 // Config is a loaded, validated config.
@@ -149,10 +170,10 @@ func device(rawMAC string, df DeviceFile, reg pages.Registry, env pages.Env) (*D
 	if !ok {
 		return nil, fmt.Errorf("unknown page %q (have %s)", df.Page, strings.Join(slices.Sorted(maps.Keys(reg)), ", "))
 	}
-	if df.Schedule == "" {
+	if len(df.Schedule) == 0 || slices.Contains(df.Schedule, "") {
 		return nil, errors.New("schedule is required")
 	}
-	sched, err := schedule.Parse(df.Schedule)
+	sched, err := schedule.Parse(df.Schedule...)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +199,7 @@ func device(rawMAC string, df DeviceFile, reg pages.Registry, env pages.Env) (*D
 		PageName: df.Page,
 		Page:     pg,
 		Schedule: sched,
-		Key:      df.Page + " " + df.Schedule + " " + string(canon),
+		Key:      df.Page + " " + sched.String() + " " + string(canon),
 	}, nil
 }
 

@@ -32,6 +32,11 @@ const valid = `{
 			"schedule": "0 7 * * *",
 			"params": {"title": "Hi", "text": "there"},
 		},
+		"AA:BB:CC:DD:EE:04": {
+			"page": "message",
+			"schedule": ["*/3 6-9 * * mon-fri", "0 * * * *"],
+			"params": {"title": "Hi", "text": "there"},
+		},
 	},
 }`
 
@@ -59,6 +64,10 @@ func TestParse(t *testing.T) {
 	if d1.Key == d3.Key {
 		t.Error("different schedules got the same key")
 	}
+	d4 := cfg.Devices["AA:BB:CC:DD:EE:04"]
+	if d4 == nil || d4.Schedule.String() != "*/3 6-9 * * mon-fri, 0 * * * *" {
+		t.Errorf("d4 = %+v", d4)
+	}
 }
 
 func TestParseErrors(t *testing.T) {
@@ -76,6 +85,9 @@ func TestParseErrors(t *testing.T) {
 		"unknown page":    dev(`"page": "nope", "schedule": "@daily"`),
 		"no schedule":     dev(`"page": "message", "params": {"text": "x"}`),
 		"bad schedule":    dev(`"page": "message", "schedule": "61 * * * *", "params": {"text": "x"}`),
+		"empty schedules": dev(`"page": "message", "schedule": [], "params": {"text": "x"}`),
+		"bad in list":     dev(`"page": "message", "schedule": ["@daily", "61 * * * *"], "params": {"text": "x"}`),
+		"schedule number": dev(`"page": "message", "schedule": 5, "params": {"text": "x"}`),
 		"bad params":      dev(`"page": "message", "schedule": "@daily", "params": {"txt": "x"}`),
 		"unknown dev key": dev(ok + `, "pgae": "x"`),
 	}

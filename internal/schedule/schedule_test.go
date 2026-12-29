@@ -91,6 +91,37 @@ func TestNextDST(t *testing.T) {
 	}
 }
 
+func TestNextUnion(t *testing.T) {
+	at := func(d, h, mi int) time.Time { return time.Date(2026, 12, d, h, mi, 0, 0, time.UTC) }
+	// Every 3 minutes on weekday mornings, hourly otherwise. 2026-12-28 is
+	// a Monday.
+	s, err := Parse("*/3 6-9 * * mon-fri", "0 * * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.String(); got != "*/3 6-9 * * mon-fri, 0 * * * *" {
+		t.Errorf("String() = %q", got)
+	}
+	cases := []struct{ from, want time.Time }{
+		{at(28, 5, 10), at(28, 6, 0)},
+		{at(28, 6, 0), at(28, 6, 3)},
+		{at(28, 9, 58), at(28, 10, 0)},
+		{at(28, 10, 0), at(28, 11, 0)},
+		{at(26, 6, 10), at(26, 7, 0)}, // Saturday: hourly only
+	}
+	for _, c := range cases {
+		if got := s.Next(c.from); !got.Equal(c.want) {
+			t.Errorf("Next(%v) = %v, want %v", c.from, got, c.want)
+		}
+	}
+	if _, err := Parse(); err == nil {
+		t.Error("Parse(): no error")
+	}
+	if _, err := Parse("@daily", "bad"); err == nil {
+		t.Error(`Parse("@daily", "bad"): no error`)
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for _, expr := range []string{
 		"",

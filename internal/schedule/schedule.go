@@ -3,14 +3,59 @@
 package schedule
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Schedule is a parsed cron expression.
+// Schedule is one or more parsed cron expressions. It fires whenever any of
+// them does.
 type Schedule struct {
+	crons []*cron
+}
+
+// String returns the expressions as given, joined by ", ".
+func (s *Schedule) String() string {
+	exprs := make([]string, len(s.crons))
+	for i, c := range s.crons {
+		exprs[i] = c.expr
+	}
+	return strings.Join(exprs, ", ")
+}
+
+// Parse parses one or more cron expressions (see parseCron) into a schedule
+// that fires whenever any of them does.
+func Parse(exprs ...string) (*Schedule, error) {
+	if len(exprs) == 0 {
+		return nil, errors.New("no cron expressions")
+	}
+	s := &Schedule{}
+	for _, e := range exprs {
+		c, err := parseCron(e)
+		if err != nil {
+			return nil, err
+		}
+		s.crons = append(s.crons, c)
+	}
+	return s, nil
+}
+
+// Next returns the first time after t that matches any of s's expressions,
+// in t's location, or the zero time if there is none within searchYears.
+func (s *Schedule) Next(t time.Time) time.Time {
+	var best time.Time
+	for _, c := range s.crons {
+		if n := c.next(t); !n.IsZero() && (best.IsZero() || n.Before(best)) {
+			best = n
+		}
+	}
+	return best
+}
+
+// cron is one parsed cron expression.
+type cron struct {
 	expr                         string
 	minute, hour, dom, month, dw uint64 // bit n set: value n matches
 	// domStar and dowStar record whether the day fields were unrestricted
@@ -18,8 +63,6 @@ type Schedule struct {
 	// matches if either matches.
 	domStar, dowStar bool
 }
-
-func (s *Schedule) String() string { return s.expr }
 
 var shorthands = map[string]string{
 	"@yearly":   "0 0 1 1 *",
@@ -46,12 +89,12 @@ var fields = [5]field{
 	{name: "day of week", min: 0, max: 7, names: []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}},
 }
 
-// Parse parses a cron expression: minute, hour, day of month, month and day
+// parseCron parses a cron expression: minute, hour, day of month, month and day
 // of week, each a "*", a value, a range "a-b", or a list of these joined by
 // commas, optionally with a step "/n". Months and weekdays accept
 // three-letter English names. The shorthands @yearly, @annually, @monthly,
 // @weekly, @daily, @midnight and @hourly are also accepted.
-func Parse(expr string) (*Schedule, error) {
+func parseCron(expr string) (*cron, error) {
 	src := strings.TrimSpace(expr)
 	if sh, ok := shorthands[strings.ToLower(src)]; ok {
 		src = sh
@@ -60,7 +103,7 @@ func Parse(expr string) (*Schedule, error) {
 	if len(parts) != 5 {
 		return nil, fmt.Errorf("cron %q: want 5 fields, got %d", expr, len(parts))
 	}
-	s := &Schedule{expr: expr}
+	s := &cron{expr: expr}
 	dst := [5]*uint64{&s.minute, &s.hour, &s.dom, &s.month, &s.dw}
 	for i, p := range parts {
 		bits, err := fields[i].parse(p)
@@ -75,7 +118,7 @@ func Parse(expr string) (*Schedule, error) {
 	s.domStar = strings.HasPrefix(parts[2], "*")
 	s.dowStar = strings.HasPrefix(parts[4], "*")
 	// Reject schedules that can never fire, such as February 30.
-	if s.Next(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).IsZero() {
+	if s.next(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).IsZero() {
 		return nil, fmt.Errorf("cron %q never matches", expr)
 	}
 	return s, nil
@@ -144,13 +187,13 @@ func (f field) value(s string) (int, error) {
 // within a leap cycle (8 years spans the 1900/2100-style skipped leap day).
 const searchYears = 9
 
-// Next returns the first time after t that matches s, in t's location, or
+// next returns the first time after t that matches s, in t's location, or
 // the zero time if there is none within searchYears.
 //
 // Matching is by wall-clock time. A time that does not exist because of a
 // daylight-saving jump forward is skipped; a time that occurs twice because
 // of a jump back matches only once.
-func (s *Schedule) Next(t time.Time) time.Time {
+func (s *cron) next(t time.Time) time.Time {
 	loc := t.Location()
 	// c walks forward through wall-clock times, represented in UTC so that
 	// arithmetic on it is plain calendar arithmetic.
@@ -177,7 +220,7 @@ func (s *Schedule) Next(t time.Time) time.Time {
 	return time.Time{}
 }
 
-func (s *Schedule) dayMatches(c time.Time) bool {
+func (s *cron) dayMatches(c time.Time) bool {
 	dom := s.dom&(1<<uint(c.Day())) != 0
 	dow := s.dw&(1<<uint(c.Weekday())) != 0
 	if s.domStar || s.dowStar {
