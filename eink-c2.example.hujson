@@ -2,9 +2,8 @@
 // Read once at startup; restart to apply changes.
 {
 	"listen": ":8080",
-	// The URL devices use to reach this server; image_url is built from it.
-	// If omitted, each request's Host header is used.
-	"base_url": "http://byos.lan:8080",
+	// If omitted, each request's Host header is used. Set this if running behind a reverse proxy.
+	// "base_url": "http://byos.lan:8080",
 	// IANA time zone for schedules and dates.
 	"timezone": "America/New_York",
 	// Below this battery voltage, a device's screen shows "Low battery".
@@ -46,7 +45,7 @@
 				"lines": [
 					{"line": "7", "direction": "S"},
 					{"line": "E", "direction": "S"},
-					{"line": "M", "direction": "S"},
+					{"line": "F", "direction": "S"},
 					{"line": "G", "direction": "S"},
 				],
 				// Optional: leave out trains arriving sooner than this,
