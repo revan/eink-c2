@@ -169,6 +169,32 @@ func TestReading(t *testing.T) {
 	}
 }
 
+// TestNewCoverWithCachedCovers downloads one new cover while the rest come
+// from the cache. The race detector checks that both paths can record covers
+// at once.
+func TestNewCoverWithCachedCovers(t *testing.T) {
+	read := make([]string, gridSize)
+	for i := range read {
+		read[i] = fmt.Sprintf("Read %d|Someone|read%d._SX98_.jpg", i, i)
+	}
+	fake := &fakeGoodreads{widgets: map[string]string{
+		"currently-reading": widget("First|Someone|first._SX98_.jpg"),
+		"read":              widget(read...),
+	}}
+	p := newPage(t, fake)
+	fetchAndRender(t, p)
+
+	before := fake.coverFetchs.Load()
+	fake.widgets["currently-reading"] = widget("Second|Someone|second._SX98_.jpg")
+	fetchAndRender(t, p)
+	if got := fake.coverFetchs.Load() - before; got != 1 {
+		t.Errorf("downloaded %d covers, want 1", got)
+	}
+	if len(p.covers) != 1+gridSize {
+		t.Errorf("%d covers cached, want %d", len(p.covers), 1+gridSize)
+	}
+}
+
 func TestNotReading(t *testing.T) {
 	fake := &fakeGoodreads{widgets: map[string]string{
 		"currently-reading": fixture("empty.js"),

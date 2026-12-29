@@ -243,7 +243,9 @@ func (p *Page) loadCovers(ctx context.Context, d *Data) {
 		}
 		if img, ok := old[b.CoverURL]; ok {
 			b.Cover = img
+			mu.Lock() // downloads started earlier in the loop write fresh too
 			fresh[b.CoverURL] = img
+			mu.Unlock()
 			continue
 		}
 		wg.Go(func() {
