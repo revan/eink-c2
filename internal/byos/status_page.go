@@ -144,7 +144,7 @@ details { margin-top: .5rem; }
     {{if .Configured}}<div>Page: {{.PageName}}</div>{{else}}<div class="bad">Not in config</div>{{end}}
     {{if .Seen}}
     <div>Last seen: {{time .LastSeen}} <span class="muted">{{ago $.Now .LastSeen}}</span></div>
-    <div>Battery: {{if .Battery}}{{printf "%.2f" .Battery}} V{{else}}unknown{{end}}{{if .LowBattery}} <span class="bad">low</span>{{end}} · RSSI: {{.RSSI}} dBm</div>
+    <div>Battery: {{if .Battery}}{{.BatteryPercent}}%{{else}}unknown{{end}}{{if .LowBattery}} <span class="bad">low</span>{{end}} · RSSI: {{.RSSI}} dBm</div>
     <div>Firmware: {{.Firmware}} {{.Model}}</div>
     <div>Sent: <span class="mono">{{.Filename}}</span>, refresh in {{.RefreshRate}}s</div>
     {{else}}<div class="muted">Not seen since startup</div>{{end}}

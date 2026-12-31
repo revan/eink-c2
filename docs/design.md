@@ -86,10 +86,11 @@ tested against fixtures and retried without network calls.
 
 A stale marker (two scheduled refreshes have passed, plus 10 minutes, since
 the last success) and a low-battery marker
-(voltage below a configurable threshold, default 3.5 V, with 0.1 V hysteresis)
-share one corner of the screen. Battery is per device, so markers are drawn at
-request time over a copy of the shared image, and the result is cached by
-(base image, marker set).
+(charge below a configurable threshold, default 20%, with 5 points of
+hysteresis) share one corner of the screen. Charge is taken to be linear in
+the reported voltage, from 0% at 3.0 V to 100% at 4.2 V. Battery is per
+device, so markers are drawn at request time over a copy of the shared image,
+and the result is cached by (base image, marker set).
 
 ## Configuration
 
@@ -101,7 +102,7 @@ Unknown fields are rejected.
   "listen": ":8080",
   "base_url": "http://byos.lan:8080",
   "timezone": "America/New_York",
-  "low_battery_volts": 3.5,
+  "low_battery_percent": 20,
   "devices": {
     "AA:BB:CC:DD:EE:FF": {
       "page": "goodreads",

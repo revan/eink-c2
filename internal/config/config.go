@@ -29,9 +29,9 @@ type File struct {
 	BaseURL string `json:"base_url"`
 	// Timezone is an IANA zone name for schedules and dates. Default UTC.
 	Timezone string `json:"timezone"`
-	// LowBatteryVolts is the voltage below which a device's screen shows a
-	// low-battery marker. Default 3.5.
-	LowBatteryVolts float64 `json:"low_battery_volts"`
+	// LowBatteryPercent is the battery percentage below which a device's
+	// screen shows a low-battery marker. Default 20.
+	LowBatteryPercent int `json:"low_battery_percent"`
 	// Devices maps MAC addresses to what they show.
 	Devices map[string]DeviceFile `json:"devices"`
 }
@@ -68,10 +68,10 @@ func (c *Crons) UnmarshalJSON(b []byte) error {
 
 // Config is a loaded, validated config.
 type Config struct {
-	Listen          string
-	BaseURL         string // no trailing slash
-	Location        *time.Location
-	LowBatteryVolts float64
+	Listen            string
+	BaseURL           string // no trailing slash
+	Location          *time.Location
+	LowBatteryPercent int
 	// Devices is keyed by MAC address in canonical form (see CanonicalMAC).
 	Devices map[string]*Device
 }
@@ -116,16 +116,19 @@ func Parse(src []byte, reg pages.Registry, env pages.Env) (*Config, error) {
 	}
 
 	cfg := &Config{
-		Listen:          f.Listen,
-		BaseURL:         strings.TrimSuffix(f.BaseURL, "/"),
-		LowBatteryVolts: f.LowBatteryVolts,
-		Devices:         map[string]*Device{},
+		Listen:            f.Listen,
+		BaseURL:           strings.TrimSuffix(f.BaseURL, "/"),
+		LowBatteryPercent: f.LowBatteryPercent,
+		Devices:           map[string]*Device{},
 	}
 	if cfg.Listen == "" {
 		cfg.Listen = ":8080"
 	}
-	if cfg.LowBatteryVolts == 0 {
-		cfg.LowBatteryVolts = 3.5
+	if cfg.LowBatteryPercent == 0 {
+		cfg.LowBatteryPercent = 20
+	}
+	if cfg.LowBatteryPercent < 0 || cfg.LowBatteryPercent > 100 {
+		return nil, fmt.Errorf("low_battery_percent %d: want 1 to 100", f.LowBatteryPercent)
 	}
 	if cfg.BaseURL != "" {
 		u, err := url.Parse(cfg.BaseURL)
