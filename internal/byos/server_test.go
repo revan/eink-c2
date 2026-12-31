@@ -84,7 +84,7 @@ func newFixture(t *testing.T, run bool) *fixture {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	st := status.NewStore(cfg.LowBatteryVolts)
+	st := status.NewStore(cfg.LowBatteryPercent)
 	f.cfg, f.sched = cfg, scheduler.New(cfg, log)
 	f.srv = New(cfg, f.sched, st, log)
 	f.h = f.srv.Handler()
@@ -216,12 +216,12 @@ func TestDisplay(t *testing.T) {
 		f.download(t, resp)
 
 		// Low battery: same content with a marker, under a new filename.
-		low := f.display(t, map[string]string{"ID": mac, "Battery-Voltage": "3.3"})
+		low := f.display(t, map[string]string{"ID": mac, "Battery-Voltage": "3.2"})
 		if low.Filename == resp.Filename {
 			t.Error("low battery didn't change the filename")
 		}
 		rendertest.Golden(t, "low-battery", f.download(t, low))
-		if again := f.display(t, map[string]string{"ID": mac, "Battery-Voltage": "3.3"}); again.Filename != low.Filename {
+		if again := f.display(t, map[string]string{"ID": mac, "Battery-Voltage": "3.2"}); again.Filename != low.Filename {
 			t.Error("marked image not cached: filename changed")
 		}
 
@@ -258,7 +258,7 @@ func TestDeviceLogAndStatus(t *testing.T) {
 		}
 
 		page := f.get(t, "/status", nil).Body.String()
-		for _, want := range []string{mac, "test", "3.90 V", "-61 dBm", "1.6.2", "download failed", "0 * * * *"} {
+		for _, want := range []string{mac, "test", "Battery: 75%", "-61 dBm", "1.6.2", "download failed", "0 * * * *"} {
 			if !strings.Contains(page, want) {
 				t.Errorf("status page missing %q", want)
 			}

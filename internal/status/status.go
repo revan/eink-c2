@@ -5,6 +5,7 @@ package status
 import (
 	"context"
 	"log/slog"
+	"math"
 	"sync"
 	"time"
 )
@@ -69,30 +70,41 @@ type device struct {
 const (
 	deviceLogSize = 50
 	serverLogSize = 200
-	// hysteresis is how far above the threshold a battery must read
-	// before the low-battery marker clears, so a reading hovering at the
-	// threshold doesn't toggle it (and the filename) on every wake.
-	hysteresis = 0.1
+	// A battery is taken to be empty at emptyVolts and full at fullVolts.
+	emptyVolts = 3.0
+	fullVolts  = 4.2
+	// hysteresis is how many percentage points above the threshold a
+	// battery must read before the low-battery marker clears, so a reading
+	// hovering at the threshold doesn't toggle it (and the filename) on
+	// every wake.
+	hysteresis = 5
 )
+
+// BatteryPercent is the battery's charge, from 0 to 100, taking it to be
+// linear in voltage. It is meaningless if Battery is 0.
+func (d Device) BatteryPercent() int {
+	frac := (d.Battery - emptyVolts) / (fullVolts - emptyVolts)
+	return int(math.Round(100 * min(max(frac, 0), 1)))
+}
 
 // Store holds status for all devices and recent server logs.
 type Store struct {
 	mu         sync.Mutex
-	lowVolts   float64
+	lowPercent int
 	devices    map[string]*device
 	serverLogs *Ring[LogEntry]
 }
 
-// NewStore returns a store that flags batteries below lowVolts.
-func NewStore(lowVolts float64) *Store {
-	return &Store{lowVolts: lowVolts, devices: map[string]*device{}, serverLogs: NewRing[LogEntry](serverLogSize)}
+// NewStore returns a store that flags batteries below lowPercent.
+func NewStore(lowPercent int) *Store {
+	return &Store{lowPercent: lowPercent, devices: map[string]*device{}, serverLogs: NewRing[LogEntry](serverLogSize)}
 }
 
 // Seen is what a device reported on one request.
 type Seen struct {
 	MAC        string
 	Configured bool
-	// Battery is 0 if the request had no Battery-Voltage header.
+	// Battery is in volts, or 0 if the request had no Battery-Voltage header.
 	Battery  float64
 	RSSI     int
 	Firmware string
@@ -116,10 +128,10 @@ func (s *Store) Update(now time.Time, r Seen) bool {
 	}
 	if r.Battery > 0 {
 		d.Battery = r.Battery
-		switch {
-		case r.Battery < s.lowVolts:
+		switch pct := d.BatteryPercent(); {
+		case pct < s.lowPercent:
 			d.LowBattery = true
-		case r.Battery >= s.lowVolts+hysteresis:
+		case pct >= min(s.lowPercent+hysteresis, 100):
 			d.LowBattery = false
 		}
 	}

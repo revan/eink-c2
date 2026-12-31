@@ -38,7 +38,7 @@ func run(configPath string) error {
 		return err
 	}
 
-	st := status.NewStore(cfg.LowBatteryVolts)
+	st := status.NewStore(cfg.LowBatteryPercent)
 	log := slog.New(st.LogHandler(slog.NewTextHandler(os.Stderr, nil), slog.LevelInfo))
 	slog.SetDefault(log)
 

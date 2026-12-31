@@ -6,8 +6,8 @@
 	// "base_url": "http://byos.lan:8080",
 	// IANA time zone for schedules and dates.
 	"timezone": "America/New_York",
-	// Below this battery voltage, a device's screen shows "Low battery".
-	"low_battery_volts": 3.5,
+	// Below this battery percentage, a device's screen shows "Low battery".
+	"low_battery_percent": 20,
 	"devices": {
 		// Device MAC address, as shown on the device's setup screen.
 		"AA:BB:CC:DD:EE:FF": {

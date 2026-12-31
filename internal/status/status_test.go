@@ -21,19 +21,28 @@ func TestRing(t *testing.T) {
 	}
 }
 
+func TestBatteryPercent(t *testing.T) {
+	for volts, want := range map[float64]int{2.5: 0, 3.0: 0, 3.24: 20, 3.6: 50, 3.9: 75, 4.2: 100, 4.7: 100} {
+		if got := (Device{Battery: volts}).BatteryPercent(); got != want {
+			t.Errorf("%.2f V = %d%%, want %d%%", volts, got, want)
+		}
+	}
+}
+
 func TestLowBatteryHysteresis(t *testing.T) {
-	s := NewStore(3.5)
+	s := NewStore(20)
 	now := time.Now()
 	steps := []struct {
 		volts float64
 		want  bool
 	}{
 		{3.8, false},
-		{3.49, true},
-		{3.55, true}, // above threshold but within hysteresis
-		{0, true},    // no reading: unchanged
-		{3.61, false},
-		{3.52, false},
+		{3.24, false}, // 20%: at the threshold, not below it
+		{3.22, true},  // 18%
+		{3.28, true},  // 23%: above threshold but within hysteresis
+		{0, true},     // no reading: unchanged
+		{3.3, false},  // 25%
+		{3.28, false},
 	}
 	for _, st := range steps {
 		if got := s.Update(now, Seen{MAC: "AA", Battery: st.volts}); got != st.want {
@@ -43,7 +52,7 @@ func TestLowBatteryHysteresis(t *testing.T) {
 }
 
 func TestLogHandler(t *testing.T) {
-	s := NewStore(3.5)
+	s := NewStore(20)
 	log := slog.New(s.LogHandler(slog.NewTextHandler(io.Discard, nil), slog.LevelInfo)).With("page", "x")
 	log.Debug("hidden")
 	log.Warn("refresh failed", "err", "boom")

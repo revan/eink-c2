@@ -45,7 +45,7 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != ":8080" || cfg.BaseURL != "http://byos.lan:8080" || cfg.LowBatteryVolts != 3.5 {
+	if cfg.Listen != ":8080" || cfg.BaseURL != "http://byos.lan:8080" || cfg.LowBatteryPercent != 20 {
 		t.Errorf("defaults: %+v", cfg)
 	}
 	if cfg.Location.String() != "America/New_York" {
@@ -80,6 +80,7 @@ func TestParseErrors(t *testing.T) {
 		"unknown field":   `{"listne": ":80"}`,
 		"bad timezone":    `{"timezone": "Mars/Base"}`,
 		"bad base_url":    `{"base_url": "byos.lan"}`,
+		"bad battery":     `{"low_battery_percent": 101}`,
 		"bad MAC":         `{"devices": {"nope": {` + ok + `}}}`,
 		"duplicate MAC":   `{"devices": {"aa:bb:cc:dd:ee:01": {` + ok + `}, "AA:BB:CC:DD:EE:01": {` + ok + `}}}`,
 		"unknown page":    dev(`"page": "nope", "schedule": "@daily"`),
