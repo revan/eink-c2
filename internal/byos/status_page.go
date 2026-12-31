@@ -61,7 +61,7 @@ func (s *Server) statusPage(w http.ResponseWriter, _ *http.Request) {
 	}
 	slices.SortFunc(data.Devices, func(a, b pageDevice) int { return cmp.Compare(a.MAC, b.MAC) })
 	for i := range data.Devices {
-		slices.Reverse(data.Devices[i].Logs) // newest first; Logs is a copy
+		s.prepareLogs(data.Devices[i].Logs)
 	}
 
 	for key, st := range s.sched.States() {
@@ -81,11 +81,20 @@ func (s *Server) statusPage(w http.ResponseWriter, _ *http.Request) {
 	slices.SortFunc(data.Keys, func(a, b pageKey) int { return cmp.Compare(a.Key, b.Key) })
 
 	data.ServerLogs = s.status.ServerLogs()
-	slices.Reverse(data.ServerLogs)
+	s.prepareLogs(data.ServerLogs)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := statusTmpl.Execute(w, data); err != nil {
 		s.log.Error("status page", "err", err)
+	}
+}
+
+// prepareLogs puts entries newest first, with times in the configured zone;
+// they are recorded in the process's. It modifies logs, which must be a copy.
+func (s *Server) prepareLogs(logs []status.LogEntry) {
+	slices.Reverse(logs)
+	for i := range logs {
+		logs[i].Time = logs[i].Time.In(s.cfg.Location)
 	}
 }
 
