@@ -268,3 +268,30 @@ func TestDeviceLogAndStatus(t *testing.T) {
 		}
 	})
 }
+
+func TestStatusLogTimezone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, false)
+		// synctest starts at midnight UTC; use a zone no host is likely to be in.
+		f.cfg.Location = time.FixedZone("test", 13*3600+7*60)
+		slog.New(f.srv.status.LogHandler(slog.DiscardHandler, slog.LevelInfo)).Info("server line")
+
+		req := httptest.NewRequest(http.MethodPost, "/api/log", strings.NewReader(`{"logs": [{"message": "device line"}]}`))
+		req.Header.Set("ID", mac)
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("log: %d %s", w.Code, w.Body)
+		}
+
+		page := f.get(t, "/status", nil).Body.String()
+		for _, want := range []string{
+			`<td class="muted">Jan 1 13:07:00</td><td>INFO</td><td>server line`,
+			`<td class="muted">Jan 1 13:07:00</td><td>device line`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("status page missing %q", want)
+			}
+		}
+	})
+}
